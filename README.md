@@ -79,6 +79,8 @@ with:
     CUSTOM_VAR=value
 ```
 
+For the custom `cache-key`/`cache-path` cache, `cmd` receives `CACHE_HIT_CUSTOM=true` only on an exact key match. Commands can check this value before regenerating restored files; a miss, partial match or skipped cache step must still run the producer.
+
 ### Publishing to Sonatype
 
 This workflow is used for publishing snapshots artifacts to [Sonatype Snapshots](https://oss.sonatype.org/content/repositories/snapshots/com/typesafe/play/) repository or release artifacts to [Maven Central](https://repo1.maven.org/maven2/com/typesafe/play/).
