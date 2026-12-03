@@ -34,6 +34,7 @@ on:
 
 env:
   COURSIER_MAX_THROTTLE_WAIT: "10 min"
+  COURSIER_REPOSITORIES: ivy2Local|https://maven-central.storage-download.googleapis.com/maven2|central
 
 jobs:
   cmd:
@@ -74,7 +75,10 @@ jobs:
         with:
           jvm: adoptium:${{ inputs.java }}
           jvm-index: ${{ inputs.java-index }}
+          disableDefaultRepos: true
+          customRepositories: ${{ env.COURSIER_REPOSITORIES }}
 
+      # No sbt repositories file here: sbt would write the extra resolvers into published POMs.
       - name: Install sbt
         uses: sbt/setup-sbt@v1
 

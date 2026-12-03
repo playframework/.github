@@ -50,6 +50,10 @@ on:
         type: string
         required: false
         default: ""
+      sbt-google-mirror:
+        type: boolean
+        required: false
+        default: true
       ignore-job-coursier-cache:
         type: boolean
         required: false
@@ -73,6 +77,7 @@ on:
 
 env:
   COURSIER_MAX_THROTTLE_WAIT: "10 min"
+  COURSIER_REPOSITORIES: ivy2Local|https://maven-central.storage-download.googleapis.com/maven2|central
 
 jobs:
   prepare-matrix:
@@ -157,9 +162,30 @@ jobs:
         with:
           jvm: adoptium:${{ matrix.java }}
           jvm-index: ${{ inputs.java-index }}
+          disableDefaultRepos: true
+          customRepositories: ${{ env.COURSIER_REPOSITORIES }}
 
       - name: Install sbt
         uses: sbt/setup-sbt@v1
+
+      # After setup-sbt, which computes its cache key: JVMs print JAVA_TOOL_OPTIONS before their `java -version` output.
+      - name: Configure sbt repositories
+        if: inputs.sbt-google-mirror
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/sbt-repositories" <<'EOF'
+          [repositories]
+          local
+          google-central: https://maven-central.storage-download.googleapis.com/maven2
+          maven-central: https://repo1.maven.org/maven2/
+          sbt-maven-releases: https://repo.scala-sbt.org/scalasbt/maven-releases/, bootOnly
+          sbt-maven-snapshots: https://repo.scala-sbt.org/scalasbt/maven-snapshots/, bootOnly
+          typesafe-ivy-releases: https://repo.typesafe.com/typesafe/ivy-releases/, [organization]/[module]/[revision]/[type]s/[artifact](-[classifier]).[ext], bootOnly
+          sbt-ivy-snapshots: https://repo.scala-sbt.org/scalasbt/ivy-snapshots/, [organization]/[module]/[revision]/[type]s/[artifact](-[classifier]).[ext], bootOnly
+          EOF
+          # Keep build-defined resolvers: do not enable sbt.override.build.repos.
+          # No quotes: the sbt runner word-splits JAVA_TOOL_OPTIONS and passes the words to java.
+          echo "JAVA_TOOL_OPTIONS=${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Dsbt.repository.config=$RUNNER_TEMP/sbt-repositories" >> "$GITHUB_ENV"
 
       - name: Print helpful configs and files and show environment
         run: |

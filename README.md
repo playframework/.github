@@ -24,6 +24,26 @@ This repository contains a few configurations of GitHub features. For example a 
 * [Mark Pull Request as Ready To Merge](#mark-pull-request-as-ready-to-merge)
 * [Generate documentation with Antora](#generate-documentation-with-antora)
 
+The command and binary compatibility workflows use these default dependency repositories for Coursier and sbt, in order. The publishing workflow uses them for Coursier only:
+
+1. Local Ivy (`~/.ivy2/local`).
+2. [Google's Maven Central mirror](https://docs.cloud.google.com/docs/buildpacks/java#google-cloud-hosted-maven-central-mirror).
+3. Maven Central directly, using the default `https://repo1.maven.org/maven2/` endpoint.
+
+Coursier uses its built-in `central` default. sbt uses the same default Central URL explicitly, because its built-in `maven-central` entry would be reordered ahead of Google. Google is the only additional default repository.
+
+Coursier setup receives the explicit list through `customRepositories` with `disableDefaultRepos: true`. `COURSIER_REPOSITORIES` supplies the same defaults to later Coursier commands. No replacement mirror mappings are installed. App descriptors can add their own repositories, and existing cached dependencies can take precedence over a network request to Google.
+
+Maven Central is a fallback for module metadata, not for individual downloads. When Google cannot provide a module's POM, for example because a new release has not reached the mirror yet, resolution falls back to Central. Once Google has served a POM, that module's JARs are downloaded from Google as well, so a failed JAR download is not retried against Central. Google's version listings (`maven-metadata.xml`) can also lag behind Central. Exact versions are unaffected, but version ranges, `latest.release` and `latest.stable` are resolved from the first repository that answers, so they can select an older version until the mirror catches up. `latest.integration` compares all repositories.
+
+For sbt, the command and binary compatibility workflows generate a repositories file under `RUNNER_TEMP` and pass its location through `JAVA_TOOL_OPTIONS` using `sbt.repository.config`. They do this after installing sbt and computing the sbt cache keys, because every JVM started afterwards prints `Picked up JAVA_TOOL_OPTIONS: …` to stderr ahead of its `java -version` output, which `sbt/setup-sbt` parses for its cache key. They leave `sbt.override.build.repos` unset, so sbt uses the listed defaults and retains repositories declared by each build, including plugin builds and child sbt processes. No Sonatype or Apache snapshot repositories are added globally; projects that need snapshots continue to declare them themselves. Builds that explicitly replace `externalResolvers` or enable repository overrides can still choose their own repository policy.
+
+The sbt repositories file also retains the four default launcher repositories (`sbt-maven-releases`, `sbt-maven-snapshots`, `typesafe-ivy-releases` and `sbt-ivy-snapshots`), all marked `bootOnly`. They are available to the launcher, but excluded from the default build dependency repositories. The workflows' existing `/etc/hosts` blocks for `repo.scala-sbt.org` and `repo.typesafe.com` still apply.
+
+sbt writes the extra repositories into generated POMs unless the build's `pomIncludeRepository` filter excludes them: sbt 1 writes Google, and sbt 2 also writes the explicitly named `maven-central` entry. The publishing workflow therefore does not configure sbt repositories, so released POMs keep their previous `<repositories>` section. If a command workflow's `cmd` publishes to a remote repository, set its `sbt-google-mirror` input to `false`. Local publications (`publishLocal`, `publishM2`) contain the extra entries as well, but Coursier ignores `<repositories>` in POMs when resolving.
+
+Existing dependency caching remains enabled. Gradle and standalone workflows have their own repository configuration. Callers that do not publish remotely from the command workflow need no new inputs; these defaults apply once the shared-workflow reference they use includes this change.
+
 ### Universal CMD task
 
 This workflow is used for running any CMD task on matrix of Java versions and other dimensions.
@@ -54,6 +74,7 @@ Every matrix dimension will be access by environment variable like `MATRIX_$(upp
 | fail-fast                    | 4.2.0 | :heavy_minus_sign: | true    | Cancel other matrix jobs when one fails         |
 | cache-key                    | 2.0.0 | :heavy_minus_sign: | ''      | Key of custom cache                             |
 | cache-path                   | 2.0.0 | :heavy_minus_sign: | ''      | Path of custom cache                            |
+| sbt-google-mirror            | 4.4.0 | :heavy_minus_sign: | true    | Put Google's Maven Central mirror ahead of Central for sbt; set to `false` when `cmd` publishes to a remote repository |
 | env                          | 2.0.0 | :heavy_minus_sign: | ''      | Custom ENV vars                                 |
 | run-scheduled-in-forks       | 3.1.1 | :heavy_minus_sign: | false   | Run by schedule in fork                         |
 | gradle-build-root            | 3.3.0 | :heavy_minus_sign: | ''      | Directory for Gradle builds                     |
