@@ -146,15 +146,25 @@ jobs:
           extraKey: ${{ inputs.extra-coursier-cache-key }}
 
       # Coursier looks for cached files under every repository before downloading from any of them,
-      # so a module cached from one host would keep using it. Both hosts serve identical files.
+      # so a module cached from one host would keep using it. Both hosts serve identical files, but
+      # Google's mirror can lag behind: link all its files for Maven Central, and for Google only Maven
+      # Central files published over a week ago (Coursier dates cached files with their Last-Modified
+      # header). Coursier's not-found markers (dot files) and version listings differ between hosts.
       - name: Share cached Maven Central files with Google's mirror
         shell: bash
         run: |
           central="$HOME/.cache/coursier/v1/https/repo1.maven.org/maven2"
           google="$HOME/.cache/coursier/v1/https/maven-central.storage-download.googleapis.com/maven2"
-          mkdir -p "$central" "$google"
-          cp -al --update=none "$central/." "$google/"
-          cp -al --update=none "$google/." "$central/"
+          link() {
+            src=$1 dst=$2
+            shift 2
+            [ -d "$src" ] || return 0
+            mkdir -p "$dst"
+            (cd "$src" && find . -type f ! -name '.*' ! -name 'maven-metadata*' "$@" -print0 |
+              xargs -0 -r cp -l --parents --update=none -t "$dst")
+          }
+          link "$google" "$central"
+          link "$central" "$google" -mtime +7
 
       - name: Gradle Cache
         uses: burrunan/gradle-cache-action@v3
