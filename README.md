@@ -32,7 +32,7 @@ The command and binary compatibility workflows use these default dependency repo
 
 Coursier uses its built-in `central` default. sbt uses the same default Central URL explicitly, because its built-in `maven-central` entry would be reordered ahead of Google. Google is the only additional default repository.
 
-Coursier setup receives the explicit list through `customRepositories` with `disableDefaultRepos: true`. `COURSIER_REPOSITORIES` supplies the same defaults to later Coursier commands. No replacement mirror mappings are installed. App descriptors can add their own repositories.
+Coursier setup receives the explicit list through `customRepositories` with `disableDefaultRepos: true`. `COURSIER_REPOSITORIES` supplies the same defaults to later Coursier commands. No replacement mirror mappings are installed. App descriptors can add their own repositories. Coursier setup installs no apps (`apps: ""`): its default, `sbtn`, looks up sbt's latest version on Maven Central whatever the repository list, and the builds don't use it.
 
 Maven Central is a fallback for module metadata, not for individual downloads. When Google cannot provide a module's POM, for example because a new release has not reached the mirror yet, resolution falls back to Central. Once Google has served a POM, that module's JARs are downloaded from Google as well, so a failed JAR download is not retried against Central. Google's version listings (`maven-metadata.xml`) can also lag behind Central. Exact versions are unaffected, but version ranges, `latest.release` and `latest.stable` are resolved from the first repository that answers, so they can select an older version until the mirror catches up. `latest.integration` compares all repositories.
 

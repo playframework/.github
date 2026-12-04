@@ -98,6 +98,8 @@ jobs:
           jvm-index: ${{ inputs.java-index }}
           disableDefaultRepos: true
           customRepositories: ${{ env.COURSIER_REPOSITORIES }}
+          # No apps: the default, sbtn, looks up sbt's latest version on Maven Central, and builds don't use it.
+          apps: ""
 
       # No sbt repositories file here: sbt would write the extra resolvers into published POMs.
       - name: Install sbt

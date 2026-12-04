@@ -92,6 +92,8 @@ jobs:
           jvm-index: ${{ inputs.java-index }}
           disableDefaultRepos: true
           customRepositories: ${{ env.COURSIER_REPOSITORIES }}
+          # No apps: the default, sbtn, looks up sbt's latest version on Maven Central, and builds don't use it.
+          apps: ""
 
       - name: Install sbt
         uses: sbt/setup-sbt@v1
