@@ -33,7 +33,9 @@ on:
         default: false
 
 env:
-  COURSIER_MAX_THROTTLE_WAIT: "10 min"
+  # Coursier's total wait for a file on HTTP 429 responses. Google's mirror serves most files, and what still goes
+  # to Maven Central, like lookups of snapshot versions it never has, isn't worth waiting long for (see README).
+  COURSIER_MAX_THROTTLE_WAIT: "1 min"
   COURSIER_REPOSITORIES: ivy2Local|https://maven-central.storage-download.googleapis.com/maven2|central
 
 jobs:
@@ -92,6 +94,8 @@ jobs:
           jvm-index: ${{ inputs.java-index }}
           disableDefaultRepos: true
           customRepositories: ${{ env.COURSIER_REPOSITORIES }}
+          # No apps: the default, sbtn, looks up sbt's latest version on Maven Central, and builds don't use it.
+          apps: ""
 
       - name: Install sbt
         uses: sbt/setup-sbt@v1
