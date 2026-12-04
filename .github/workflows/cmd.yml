@@ -145,6 +145,17 @@ jobs:
           ignoreMatrix: ${{ inputs.ignore-matrix-coursier-cache }}
           extraKey: ${{ inputs.extra-coursier-cache-key }}
 
+      # Coursier looks for cached files under every repository before downloading from any of them,
+      # so a module cached from one host would keep using it. Both hosts serve identical files.
+      - name: Share cached Maven Central files with Google's mirror
+        shell: bash
+        run: |
+          central="$HOME/.cache/coursier/v1/https/repo1.maven.org/maven2"
+          google="$HOME/.cache/coursier/v1/https/maven-central.storage-download.googleapis.com/maven2"
+          mkdir -p "$central" "$google"
+          cp -al --update=none "$central/." "$google/"
+          cp -al --update=none "$google/." "$central/"
+
       - name: Gradle Cache
         uses: burrunan/gradle-cache-action@v3
         with:
