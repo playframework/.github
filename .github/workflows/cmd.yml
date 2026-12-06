@@ -74,6 +74,10 @@ on:
         type: string
         required: false
         default: ""
+      gradle-google-mirror:
+        type: boolean
+        required: false
+        default: true
 
 env:
   # Coursier's total wait for a file on HTTP 429 responses. Google's mirror serves most files, and what still goes
@@ -211,6 +215,108 @@ jobs:
           # Keep build-defined resolvers: do not enable sbt.override.build.repos.
           # No quotes: the sbt runner word-splits JAVA_TOOL_OPTIONS and passes the words to java.
           echo "JAVA_TOOL_OPTIONS=${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Dsbt.repository.config=$RUNNER_TEMP/sbt-repositories" >> "$GITHUB_ENV"
+
+      - name: Configure Gradle repositories
+        shell: bash
+        env:
+          GRADLE_GOOGLE_MIRROR: ${{ inputs.gradle-google-mirror }}
+        run: |
+          script="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d/playframework-google-maven-central.gradle"
+          if [[ "$GRADLE_GOOGLE_MIRROR" != true ]]; then
+            rm -f "$script"
+            exit 0
+          fi
+          mkdir -p "$(dirname "$script")"
+          cat > "$script" <<'EOF'
+          // Asks Google's Maven Central mirror before Maven Central, and before the Gradle Plugin Portal, which
+          // redirects requests for Maven Central's files to Maven Central. Maven Central stays as a fallback.
+          import org.gradle.api.artifacts.dsl.RepositoryHandler
+          import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+          import org.gradle.util.GradleVersion
+
+          def mirrorName = 'googleMavenCentral'
+          def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def redirectingHosts = ['repo.maven.apache.org', 'repo1.maven.org', 'plugins.gradle.org']
+
+          def internalField = { Object target, String name ->
+              for (def type = target.getClass(); type != null; type = type.superclass) {
+                  def field = type.declaredFields.find { it.name == name }
+                  if (field != null) {
+                      field.accessible = true
+                      return field.get(target)
+                  }
+              }
+              throw new NoSuchFieldException(name)
+          }
+
+          // The URL a repository was declared with. Gradle's API would evaluate a lazy URL, which can change the value the
+          // build sees later, so this reads the value from Gradle's internals.
+          def declaredUrl = { MavenArtifactRepository repository ->
+              internalField(internalField(repository, 'urlArtifactRepository'), 'url')
+          }
+
+          // The host of a declared URL, if that is a plain value, without running any of the build's code: converting a Groovy
+          // string with placeholders runs the closures it may contain, and converting a URL runs its stream handler.
+          def plainHost = { Object url ->
+              if (url instanceof URI) return url.getHost()
+              if (url instanceof URL) return url.getHost()
+              if (url instanceof String) {
+                  try {
+                      return new URI(url).getHost()
+                  } catch (URISyntaxException ignored) {
+                  }
+              }
+              null
+          }
+
+          def internalsDiffer = false
+
+          // Inserts the mirror ahead of the first of these repositories as soon as it is declared
+          def preferMirror = { RepositoryHandler repositories ->
+              repositories.withType(MavenArtifactRepository).whenObjectAdded { repository ->
+                  if (internalsDiffer) return
+                  def declared
+                  try {
+                      declared = declaredUrl(repository)
+                  } catch (Exception e) {
+                      internalsDiffer = true
+                      logger.warn("Not adding Google's Maven Central mirror for further repositories, as this Gradle version stores repository URLs differently: $e")
+                      return
+                  }
+                  if (!(plainHost(declared) in redirectingHosts)) return
+                  // None of them has snapshots, and the Plugin Portal would redirect snapshot lookups to Maven Central
+                  repository.mavenContent { releasesOnly() }
+                  if (repositories.findByName(mirrorName) != null) return
+                  def mirror = repositories.maven {
+                      name = mirrorName
+                      url = mirrorUrl
+                      mavenContent { releasesOnly() }
+                      // Lets resolution go on to Maven Central if the mirror fails, as both serve the same files
+                      if (GradleVersion.current().baseVersion >= GradleVersion.version('9.3')) {
+                          allowInsecureContinueWhenDisabled.set(true)
+                      }
+                  }
+                  repositories.remove(mirror)
+                  repositories.add(repositories.indexOf(repository), mirror)
+              }
+          }
+
+          beforeSettings { settings ->
+              preferMirror(settings.pluginManagement.repositories)
+              preferMirror(settings.dependencyResolutionManagement.repositories)
+          }
+
+          settingsEvaluated { settings ->
+              def plugins = settings.pluginManagement.repositories
+              // The Gradle Plugin Portal is only the default while no plugin repository is declared
+              if (plugins.isEmpty()) plugins.gradlePluginPortal()
+          }
+
+          allprojects {
+              preferMirror(buildscript.repositories)
+              preferMirror(repositories)
+          }
+          EOF
 
       - name: Print helpful configs and files and show environment
         run: |

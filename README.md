@@ -46,7 +46,11 @@ The sbt repositories file also retains the four default launcher repositories (`
 
 sbt writes the extra repositories into generated POMs unless the build's `pomIncludeRepository` filter excludes them: sbt 1 writes Google, and sbt 2 also writes the explicitly named `maven-central` entry. The publishing workflow therefore does not configure sbt repositories, so released POMs keep their previous `<repositories>` section. If a command workflow's `cmd` publishes to a remote repository, set its `sbt-google-mirror` input to `false`. Local publications (`publishLocal`, `publishM2`) contain the extra entries as well, but Coursier ignores `<repositories>` in POMs when resolving.
 
-Existing dependency caching remains enabled. Gradle and standalone workflows have their own repository configuration. Callers that do not publish remotely from the command workflow need no new inputs; these defaults apply once the shared-workflow reference they use includes this change.
+For Gradle, the command workflow installs an init script into `init.d` of the Gradle user home. Wherever a build declares Maven Central or the Gradle Plugin Portal, which redirects to Central for files it doesn't host, the script adds Google's mirror right ahead of the first of them, keeping both as fallbacks, and marks all three as releases-only. With Gradle 9.3 and later, resolution also goes on to Central when the mirror fails, for example on HTTP 429; older versions fail the build. Generated POMs and publications are unaffected.
+
+As with Coursier, the fallback covers module metadata only, not individual JARs. Repositories are recognized by the plain URL they are declared with; lazy URLs are left alone. Content filters (`content { … }`) on Central or the Portal don't carry over to the mirror, so builds relying on them should set `gradle-google-mirror` to `false`.
+
+Existing dependency caching remains enabled. The publishing workflow does not configure Gradle repositories, and standalone workflows have their own repository configuration. Callers that do not publish remotely from the command workflow need no new inputs; these defaults apply once the shared-workflow reference they use includes this change.
 
 ### Universal CMD task
 
@@ -82,6 +86,7 @@ Every matrix dimension will be access by environment variable like `MATRIX_$(upp
 | env                          | 2.0.0 | :heavy_minus_sign: | ''      | Custom ENV vars                                 |
 | run-scheduled-in-forks       | 3.1.1 | :heavy_minus_sign: | false   | Run by schedule in fork                         |
 | gradle-build-root            | 3.3.0 | :heavy_minus_sign: | ''      | Directory for Gradle builds                     |
+| gradle-google-mirror         | 4.5.0 | :heavy_minus_sign: | true    | Google's Maven Central mirror for Gradle builds  |
 | ignore-job-coursier-cache    | 3.4.0 | :heavy_minus_sign: | true    | `ignoreJob` parameter for Coursier Cache        |
 | ignore-matrix-coursier-cache | 3.4.0 | :heavy_minus_sign: | true    | `ignoreMatrix` parameter for Coursier Cache     |
 | extra-coursier-cache-key     | 3.4.0 | :heavy_minus_sign: | ''      | `extraKey` parameter for Coursier Cache         |
