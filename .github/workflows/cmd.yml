@@ -82,6 +82,10 @@ on:
         type: boolean
         required: false
         default: true
+      maven-google-mirror:
+        type: boolean
+        required: false
+        default: true
 
 env:
   # Coursier's total wait for a file on HTTP 429 responses. Google's mirror serves most files, and what still goes
@@ -348,6 +352,60 @@ jobs:
               preferMirror(buildscript.repositories)
               preferMirror(repositories)
           }
+          EOF
+
+      - name: Configure Maven repositories
+        shell: bash
+        env:
+          MAVEN_GOOGLE_MIRROR: ${{ inputs.maven-google-mirror }}
+        run: |
+          settings="$HOME/.m2/settings.xml"
+          # A settings file this step didn't write is left alone
+          if [[ -f "$settings" ]] && ! grep -qF 'Written by playframework/.github' "$settings"; then
+            if [[ "$MAVEN_GOOGLE_MIRROR" == true ]]; then
+              echo "::notice::Not adding Google's Maven Central mirror for Maven, as $settings already exists"
+            fi
+            exit 0
+          fi
+          if [[ "$MAVEN_GOOGLE_MIRROR" != true ]]; then
+            rm -f "$settings"
+            exit 0
+          fi
+          mkdir -p "$(dirname "$settings")"
+          cat > "$settings" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!--
+            Written by playframework/.github: asks Google's Maven Central mirror before Maven Central, which stays a
+            fallback for each file. A <mirror> would replace Maven Central instead.
+          -->
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
+            <profiles>
+              <profile>
+                <id>google-maven-central</id>
+                <repositories>
+                  <repository>
+                    <id>google-maven-central</id>
+                    <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                  </repository>
+                </repositories>
+                <pluginRepositories>
+                  <pluginRepository>
+                    <id>google-maven-central</id>
+                    <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                  </pluginRepository>
+                </pluginRepositories>
+              </profile>
+            </profiles>
+            <activeProfiles>
+              <activeProfile>google-maven-central</activeProfile>
+            </activeProfiles>
+          </settings>
           EOF
 
       - name: Print helpful configs and files and show environment
