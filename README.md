@@ -30,7 +30,7 @@ The command and binary compatibility workflows use these default dependency repo
 2. [Google's Maven Central mirror](https://docs.cloud.google.com/docs/buildpacks/java#google-cloud-hosted-maven-central-mirror).
 3. Maven Central directly, using the default `https://repo1.maven.org/maven2/` endpoint.
 
-Coursier uses its built-in `central` default. sbt uses the same default Central URL explicitly, because its built-in `maven-central` entry would be reordered ahead of Google. Google is the only additional default repository.
+Coursier uses its built-in `gcs` and `central` repositories. sbt uses the same default Central URL explicitly, because its built-in `maven-central` entry would be reordered ahead of Google. Google is the only additional default repository.
 
 Coursier setup receives the explicit list through `customRepositories` with `disableDefaultRepos: true`. `COURSIER_REPOSITORIES` supplies the same defaults to later Coursier commands. No replacement mirror mappings are installed. App descriptors can add their own repositories. Coursier setup installs no apps (`apps: ""`): its default, `sbtn`, looks up sbt's latest version on Maven Central whatever the repository list, and the builds don't use it.
 
