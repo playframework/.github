@@ -352,6 +352,21 @@ jobs:
               preferMirror(buildscript.repositories)
               preferMirror(repositories)
           }
+
+          // Gradle TestKit runs builds, like those of Gradle plugin tests, with a Gradle user home of its own. In test
+          // tasks, that's by default in their temporary directory, which `clean` removes, so this script copies itself
+          // there right before the tests run.
+          def thisScript = initscript.sourceFile
+          allprojects {
+              tasks.withType(Test).configureEach {
+                  doFirst { Task task ->
+                      def initDir = new File(task.temporaryDir, 'work/.gradle-test-kit/init.d')
+                      initDir.mkdirs()
+                      java.nio.file.Files.copy(thisScript.toPath(), new File(initDir, thisScript.name).toPath(),
+                          java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                  }
+              }
+          }
           EOF
 
       - name: Configure Maven repositories
