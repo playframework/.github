@@ -36,7 +36,7 @@ env:
   # Coursier's total wait for a file on HTTP 429 responses. Longer than in the other workflows, as sbt uses Maven
   # Central only here (see README).
   COURSIER_MAX_THROTTLE_WAIT: "10 min"
-  COURSIER_REPOSITORIES: ivy2Local|https://maven-central.storage-download.googleapis.com/maven2|central
+  COURSIER_REPOSITORIES: ivy2Local|gcs|central
 
 jobs:
   cmd:

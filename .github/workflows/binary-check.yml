@@ -36,7 +36,7 @@ env:
   # Coursier's total wait for a file on HTTP 429 responses. Google's mirror serves most files, and what still goes
   # to Maven Central, like lookups of snapshot versions it never has, isn't worth waiting long for (see README).
   COURSIER_MAX_THROTTLE_WAIT: "10 s"
-  COURSIER_REPOSITORIES: ivy2Local|https://maven-central.storage-download.googleapis.com/maven2|central
+  COURSIER_REPOSITORIES: ivy2Local|gcs|central
 
 jobs:
   cmd:
