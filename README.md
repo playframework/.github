@@ -50,7 +50,9 @@ For Gradle, the command workflow installs an init script into `init.d` of the Gr
 
 As with Coursier, the fallback covers module metadata only, not individual JARs. Repositories are recognized by the plain URL they are declared with; lazy URLs are left alone. Content filters (`content { … }`) on Central or the Portal don't carry over to the mirror, so builds relying on them should set `gradle-google-mirror` to `false`.
 
-Existing dependency caching remains enabled. The publishing workflow does not configure Gradle repositories, and standalone workflows have their own repository configuration. Callers that do not publish remotely from the command workflow need no new inputs; these defaults apply once the shared-workflow reference they use includes this change.
+For Maven, the command workflow writes `~/.m2/settings.xml` with an always-active profile that adds Google's mirror as releases-only repository and plugin repository. Maven asks it before Maven Central, and goes on to Central for each file the mirror doesn't serve, also on errors like HTTP 429. Unlike a `<mirror>`, this keeps Central. Profile repositories also come before those declared in POMs, and a `<mirror>` of `central` in global settings doesn't cover this one, so builds relying on either should set `maven-google-mirror` to `false`. A `settings.xml` the workflow didn't write is left alone.
+
+Existing dependency caching remains enabled. The publishing workflow does not configure Gradle or Maven repositories, and standalone workflows have their own repository configuration. Callers that do not publish remotely from the command workflow need no new inputs; these defaults apply once the shared-workflow reference they use includes this change.
 
 ### Universal CMD task
 
@@ -87,6 +89,7 @@ Every matrix dimension will be access by environment variable like `MATRIX_$(upp
 | run-scheduled-in-forks       | 3.1.1 | :heavy_minus_sign: | false   | Run by schedule in fork                         |
 | gradle-build-root            | 3.3.0 | :heavy_minus_sign: | ''      | Directory for Gradle builds                     |
 | gradle-google-mirror         | 4.5.0 | :heavy_minus_sign: | true    | Google's Maven Central mirror for Gradle builds  |
+| maven-google-mirror          | 4.6.0 | :heavy_minus_sign: | true    | Google's Maven Central mirror for Maven builds   |
 | ignore-job-coursier-cache    | 3.4.0 | :heavy_minus_sign: | true    | `ignoreJob` parameter for Coursier Cache        |
 | ignore-matrix-coursier-cache | 3.4.0 | :heavy_minus_sign: | true    | `ignoreMatrix` parameter for Coursier Cache     |
 | extra-coursier-cache-key     | 3.4.0 | :heavy_minus_sign: | ''      | `extraKey` parameter for Coursier Cache         |
