@@ -81,15 +81,15 @@ Every matrix dimension will be access by environment variable like `MATRIX_$(upp
 | add-dimensions               | 2.0.0 | :heavy_minus_sign: | ''      | Other matrix dimensions (json object)           |
 | include                      | 2.0.0 | :heavy_minus_sign: | []      | Matrix include's (json object array)            |
 | exclude                      | 2.0.0 | :heavy_minus_sign: | []      | Matrix exclude's (json object array)            |
-| fail-fast                    | 4.2.0 | :heavy_minus_sign: | true    | Cancel other matrix jobs when one fails         |
+| fail-fast                    | 3.7.0 | :heavy_minus_sign: | true    | Cancel other matrix jobs when one fails         |
 | cache-key                    | 2.0.0 | :heavy_minus_sign: | ''      | Key of custom cache                             |
 | cache-path                   | 2.0.0 | :heavy_minus_sign: | ''      | Path of custom cache                            |
-| sbt-google-mirror            | 4.4.0 | :heavy_minus_sign: | true    | Put Google's Maven Central mirror ahead of Central for sbt; set to `false` when `cmd` publishes to a remote repository |
+| sbt-google-mirror            | 3.7.0 | :heavy_minus_sign: | true    | Put Google's Maven Central mirror ahead of Central for sbt; set to `false` when `cmd` publishes to a remote repository |
 | env                          | 2.0.0 | :heavy_minus_sign: | ''      | Custom ENV vars                                 |
 | run-scheduled-in-forks       | 3.1.1 | :heavy_minus_sign: | false   | Run by schedule in fork                         |
 | gradle-build-root            | 3.3.0 | :heavy_minus_sign: | ''      | Directory for Gradle builds                     |
-| gradle-google-mirror         | 4.5.0 | :heavy_minus_sign: | true    | Google's Maven Central mirror for Gradle builds  |
-| maven-google-mirror          | 4.6.0 | :heavy_minus_sign: | true    | Google's Maven Central mirror for Maven builds   |
+| gradle-google-mirror         | 3.7.0 | :heavy_minus_sign: | true    | Google's Maven Central mirror for Gradle builds  |
+| maven-google-mirror          | 3.7.0 | :heavy_minus_sign: | true    | Google's Maven Central mirror for Maven builds   |
 | ignore-job-coursier-cache    | 3.4.0 | :heavy_minus_sign: | true    | `ignoreJob` parameter for Coursier Cache        |
 | ignore-matrix-coursier-cache | 3.4.0 | :heavy_minus_sign: | true    | `ignoreMatrix` parameter for Coursier Cache     |
 | extra-coursier-cache-key     | 3.4.0 | :heavy_minus_sign: | ''      | `extraKey` parameter for Coursier Cache         |
