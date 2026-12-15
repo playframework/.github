@@ -3,6 +3,8 @@ name: Mark Pull Request as Ready To Merge
 on:
   workflow_call:
 
+permissions: {}
+
 jobs:
   cmd:
     name: Ready To Merge
