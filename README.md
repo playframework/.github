@@ -119,7 +119,7 @@ For the custom `cache-key`/`cache-path` cache, `cmd` receives `CACHE_HIT_CUSTOM=
 
 **Path**: [`.github/workflows/dependency-graph.yml`](.github/workflows/dependency-graph.yml)
 
-This workflow submits dependency graphs for sbt builds in the caller repository using `ubuntu-latest` and Temurin 17 by default. `sbt/setup-sbt@v1` supplies its default runner; each build's `project/build.properties` selects the actual sbt version. It restores existing Coursier caches without saving new ones, shares cached files between Central and Google, and applies the same sbt repositories configuration as the command workflow.
+This workflow submits dependency graphs for sbt builds in the caller repository using `ubuntu-latest` and Temurin 17 by default. `sbt/setup-sbt@v1` supplies its default runner; each build's `project/build.properties` selects the actual sbt version. It restores existing dependency and sbt caches without saving new ones, shares cached files between Central and Google, and applies the same sbt repositories configuration as the command workflow.
 
 Keep the trigger, `contents: write` permission and concurrency group in the caller. For example, a repository with root and documentation builds can use:
 
@@ -141,7 +141,7 @@ jobs:
 | `sbt-opts` | 3.8.0 | :heavy_minus_sign: | `''` | Options supplied through `SBT_OPTS` |
 | `sbt-google-mirror` | 3.8.0 | :heavy_minus_sign: | `true` | Configure Google before Central for sbt |
 
-There is one isolated matrix job per directory, and the jobs can run concurrently. A failure does not cancel the other directories. Cache restores can fall back to caches saved by other build workflows; missing dependencies are downloaded normally. Keep the directory order stable: it determines the correlators that distinguish the submissions and update their existing snapshots.
+There is one isolated matrix job per directory, and the jobs can run concurrently. A failure does not cancel the other directories. Coursier cache restores use the command workflow's default cache keys, with fallback to other build caches; missing dependencies are downloaded normally. A caller that explicitly limits cache access must allow restores. Keep the directory order stable: it determines the correlators that distinguish the submissions and update their existing snapshots.
 
 ### Publishing to Sonatype
 
