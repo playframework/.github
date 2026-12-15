@@ -45,10 +45,8 @@ jobs:
     name: Submit dependencies to GitHub (${{ matrix.directory == '.' && 'root' || matrix.directory }})
     runs-on: ubuntu-latest
     strategy:
-      # Keep at most one build per repository running, as in the previous single-job workflows.
       # A failing docs or sample build must not cancel the root submission.
       fail-fast: false
-      max-parallel: 1
       matrix:
         directory: ${{ fromJSON(inputs.working-directories) }}
     env:
@@ -71,6 +69,7 @@ jobs:
           ignoreJob: true
           ignoreMatrix: false
           matrix: ${{ toJSON(matrix) }}
+          cacheMode: read
 
       - name: Share cached Maven Central files with Google's mirror
         shell: bash
@@ -143,11 +142,3 @@ jobs:
           modules-ignore: ${{ inputs.modules-ignore }}
           configs-ignore: ${{ inputs.configs-ignore }}
           correlator: ${{ steps.submission.outputs.correlator }}
-
-      - name: Cleanup before cache
-        shell: bash
-        run: |
-          find $HOME/Library/Caches/Coursier/v1        -name "ivydata-*.properties" -delete || true
-          find $HOME/.ivy2/cache                       -name "ivydata-*.properties" -delete || true
-          find $HOME/.cache/coursier/v1                -name "ivydata-*.properties" -delete || true
-          find $HOME/.sbt                              -name "*.lock"               -delete || true
