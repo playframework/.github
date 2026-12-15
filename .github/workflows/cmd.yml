@@ -96,7 +96,7 @@ jobs:
       github.event.repository.fork == false || 
       github.event_name != 'schedule' || 
       (github.event_name == 'schedule' && github.event.repository.fork == true && inputs.run-scheduled-in-forks == true)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.prepare-matrix.outputs.matrix }}
     steps:
@@ -121,7 +121,7 @@ jobs:
     name: ${{ toJSON(matrix) }}
     if: ${{ github.event.repository.fork == false || github.event_name != 'schedule' || (github.event_name == 'schedule' && github.event.repository.fork == true && inputs.run-scheduled-in-forks == true) }}
     needs: prepare-matrix
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: ${{ inputs.fail-fast }}
       # WA: https://github.community/t/reusable-workflow-with-strategy-matrix/205676/6
