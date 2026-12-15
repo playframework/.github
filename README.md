@@ -18,13 +18,14 @@ This repository contains a few configurations of GitHub features. For example a 
 ## GitHub Actions Reusing Workflows
 
 * [Universal CMD task](#universal-cmd-task)
+* [Submit dependency graphs](#submit-dependency-graphs)
 * [Publishing to Sonatype](#publishing-to-sonatype)
 * [Validate Binary Compatibility](#validate-binary-compatibility)
 * [Validate Gradle Wrapper](#validate-gradle-wrapper)
 * [Mark Pull Request as Ready To Merge](#mark-pull-request-as-ready-to-merge)
 * [Generate documentation with Antora](#generate-documentation-with-antora)
 
-The command and binary compatibility workflows use these default dependency repositories for Coursier and sbt, in order. The publishing workflow uses them for Coursier only:
+The command, binary compatibility and dependency graph workflows use these default dependency repositories for Coursier and sbt, in order. The publishing workflow uses them for Coursier only:
 
 1. Local Ivy (`~/.ivy2/local`).
 2. [Google's Maven Central mirror](https://docs.cloud.google.com/docs/buildpacks/java#google-cloud-hosted-maven-central-mirror).
@@ -36,11 +37,11 @@ Coursier setup receives the explicit list through `customRepositories` with `dis
 
 Maven Central is a fallback for module metadata, not for individual downloads. When Google cannot provide a module's POM, for example because a new release has not reached the mirror yet, resolution falls back to Central. Once Google has served a POM, that module's JARs are downloaded from Google as well, so a failed JAR download is not retried against Central. Google's version listings (`maven-metadata.xml`) can also lag behind Central. Exact versions are unaffected, but version ranges, `latest.release` and `latest.stable` are resolved from the first repository that answers, so they can select an older version until the mirror catches up. `latest.integration` compares all repositories.
 
-When a host answers with HTTP 429, Coursier 2.1.25 and later, used by `cs` and sbt 2, pause before asking it again, with pauses doubling from 1 second up to 1 minute. It gives up on a file instead of starting a pause that would take its total beyond `COURSIER_MAX_THROTTLE_WAIT`, and then tries the next repository for module metadata. The command and binary compatibility workflows allow 10 seconds, that is pauses of 1, 2 and 4 seconds, as what they still ask Central for is mostly found elsewhere. Snapshot versions are never on Central, but are looked up there before the snapshot repositories that builds declare. sbt up to 2.1.2 and 1.13.1 also looks up everything for plugin builds (`project/`) on Central before Google. The publishing workflow allows 10 minutes, as its sbt uses Central only. sbt 1 releases up to 1.13.1 bundle an older Coursier, which doesn't wait on HTTP 429 at all.
+When a host answers with HTTP 429, Coursier 2.1.25 and later, used by `cs` and sbt 2, pause before asking it again, with pauses doubling from 1 second up to 1 minute. It gives up on a file instead of starting a pause that would take its total beyond `COURSIER_MAX_THROTTLE_WAIT`, and then tries the next repository for module metadata. The command, binary compatibility and dependency graph workflows allow 10 seconds, that is pauses of 1, 2 and 4 seconds, as what they still ask Central for is mostly found elsewhere. Snapshot versions are never on Central, but are looked up there before the snapshot repositories that builds declare. sbt up to 2.1.2 and 1.13.1 also looks up everything for plugin builds (`project/`) on Central before Google. The publishing workflow allows 10 minutes, as its sbt uses Central only. sbt 1 releases up to 1.13.1 bundle an older Coursier, which doesn't wait on HTTP 429 at all.
 
-Coursier looks for a module in its cache under every repository before downloading it from any of them, and then downloads the module's missing files from the repository its cached POM came from. A module cached from Central, for example by a cache saved before this change or by the publishing workflow, would therefore keep downloading from Central. After restoring the Coursier cache, all three workflows therefore hard-link cached files between the Central and Google cache paths, as both hosts serve identical files. Every file cached from Google is linked for Central, since Google only serves files Central has. Files cached from Central are linked for Google only if Central published them more than a week ago (Coursier dates cached files with the server's `Last-Modified` header), as Google may not have mirrored newer releases yet: their missing files would then be requested from Google, without falling back to Central. Coursier's markers for files that were not found, and version listings (`maven-metadata.xml`), are never linked, as they differ between both hosts.
+Coursier looks for a module in its cache under every repository before downloading it from any of them, and then downloads the module's missing files from the repository its cached POM came from. A module cached from Central, for example by a cache saved before this change or by the publishing workflow, would therefore keep downloading from Central. After restoring the Coursier cache, all four workflows therefore hard-link cached files between the Central and Google cache paths, as both hosts serve identical files. Every file cached from Google is linked for Central, since Google only serves files Central has. Files cached from Central are linked for Google only if Central published them more than a week ago (Coursier dates cached files with the server's `Last-Modified` header), as Google may not have mirrored newer releases yet: their missing files would then be requested from Google, without falling back to Central. Coursier's markers for files that were not found, and version listings (`maven-metadata.xml`), are never linked, as they differ between both hosts.
 
-For sbt, the command and binary compatibility workflows generate a repositories file under `RUNNER_TEMP` and pass its location through `JAVA_TOOL_OPTIONS` using `sbt.repository.config`. They do this after installing sbt and computing the sbt cache keys, because every JVM started afterwards prints `Picked up JAVA_TOOL_OPTIONS: …` to stderr ahead of its `java -version` output, which `sbt/setup-sbt` parses for its cache key. They leave `sbt.override.build.repos` unset, so sbt uses the listed defaults and retains repositories declared by each build, including plugin builds and child sbt processes. No Sonatype or Apache snapshot repositories are added globally; projects that need snapshots continue to declare them themselves. Builds that explicitly replace `externalResolvers` or enable repository overrides can still choose their own repository policy.
+For sbt, the command, binary compatibility and dependency graph workflows generate a repositories file under `RUNNER_TEMP` and pass its location through `JAVA_TOOL_OPTIONS` using `sbt.repository.config`. They do this after installing sbt and computing the sbt cache keys, because every JVM started afterwards prints `Picked up JAVA_TOOL_OPTIONS: …` to stderr ahead of its `java -version` output, which `sbt/setup-sbt` parses for its cache key. They leave `sbt.override.build.repos` unset, so sbt uses the listed defaults and retains repositories declared by each build, including plugin builds and child sbt processes. No Sonatype or Apache snapshot repositories are added globally; projects that need snapshots continue to declare them themselves. Builds that explicitly replace `externalResolvers` or enable repository overrides can still choose their own repository policy.
 
 The sbt repositories file also retains the four default launcher repositories (`sbt-maven-releases`, `sbt-maven-snapshots`, `typesafe-ivy-releases` and `sbt-ivy-snapshots`), all marked `bootOnly`. They are available to the launcher, but excluded from the default build dependency repositories. The workflows' existing `/etc/hosts` blocks for `repo.scala-sbt.org` and `repo.typesafe.com` still apply.
 
@@ -113,6 +114,34 @@ with:
 ```
 
 For the custom `cache-key`/`cache-path` cache, `cmd` receives `CACHE_HIT_CUSTOM=true` only on an exact key match. Commands can check this value before regenerating restored files; a miss, partial match or skipped cache step must still run the producer.
+
+### Submit dependency graphs
+
+**Path**: [`.github/workflows/dependency-graph.yml`](.github/workflows/dependency-graph.yml)
+
+This workflow submits dependency graphs for sbt builds in the caller repository using Ubuntu 24.04 and Temurin 17 by default. `sbt/setup-sbt@v1` supplies its default runner; each build's `project/build.properties` selects the actual sbt version. It restores the Coursier cache, shares cached files between Central and Google, and applies the same sbt repositories configuration as the command workflow.
+
+Keep the trigger, `contents: write` permission and concurrency group in the caller. For example, a repository with root and documentation builds can use:
+
+```yaml
+jobs:
+  dependency-graph:
+    uses: playframework/.github/.github/workflows/dependency-graph.yml@v3
+    with:
+      working-directories: '[".", "./docs/"]'
+```
+
+| Parameter | Since | Required | Default | Description |
+|-----------|-------|----------|---------|-------------|
+| `working-directories` | 3.8.0 | :heavy_minus_sign: | `["."]` | JSON array of build directories, in their existing submission order |
+| `modules-ignore` | 3.8.0 | :heavy_minus_sign: | `''` | Space-separated modules to exclude, passed to every submission |
+| `configs-ignore` | 3.8.0 | :heavy_minus_sign: | `''` | Space-separated configurations to exclude, passed to every submission |
+| `java` | 3.8.0 | :heavy_minus_sign: | `17` | Temurin JDK version |
+| `java-index` | 3.8.0 | :heavy_minus_sign: | `''` | Optional Coursier JVM index |
+| `sbt-opts` | 3.8.0 | :heavy_minus_sign: | `''` | Options supplied through `SBT_OPTS` |
+| `sbt-google-mirror` | 3.8.0 | :heavy_minus_sign: | `true` | Configure Google before Central for sbt |
+
+There is one isolated matrix job per directory, with at most one running at a time. Execution order is not guaranteed, and a failure does not cancel the other directories. Each directory has its own Coursier cache key. Keep the directory order stable: it determines the correlators that distinguish the submissions and update their existing snapshots.
 
 ### Publishing to Sonatype
 
