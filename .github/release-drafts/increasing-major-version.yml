@@ -1,4 +1,5 @@
 tag-template: '$NEXT_MAJOR_VERSION'
-version-resolver:
-  default: major
+categories:
+  - type: version-resolver
+    semver-increment: major
 _extends: .github:/.github/release-drafts/base.yml

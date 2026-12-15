@@ -1,4 +1,5 @@
 tag-template: '$NEXT_PATCH_VERSION'
-version-resolver:
-  default: patch
+categories:
+  - type: version-resolver
+    semver-increment: patch
 _extends: .github:/.github/release-drafts/base.yml
