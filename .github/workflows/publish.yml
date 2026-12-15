@@ -41,7 +41,7 @@ env:
 jobs:
   cmd:
     name: JDK ${{ inputs.java }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     if: ${{ github.event.repository.fork == false }}
     steps:
       - name: Block deprecated repos in /etc/hosts
