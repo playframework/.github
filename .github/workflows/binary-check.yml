@@ -32,6 +32,9 @@ on:
         required: false
         default: false
 
+permissions:
+  contents: read
+
 env:
   # Coursier's total wait for a file on HTTP 429 responses. Google's mirror serves most files, and what still goes
   # to Maven Central, like lookups of snapshot versions it never has, isn't worth waiting long for (see README).
