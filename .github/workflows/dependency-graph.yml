@@ -43,7 +43,7 @@ env:
 jobs:
   dependency-graph:
     name: Submit dependencies to GitHub (${{ matrix.directory == '.' && 'root' || matrix.directory }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     strategy:
       # Keep at most one build per repository running, as in the previous single-job workflows.
       # A failing docs or sample build must not cancel the root submission.
