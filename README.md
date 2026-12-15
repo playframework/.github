@@ -64,7 +64,7 @@ Every matrix dimension will be access by environment variable like `MATRIX_$(upp
 
 **Path**: [`.github/workflows/cmd.yml`](.github/workflows/cmd.yml)
 
-**Image**: [Ubuntu 20.04](https://github.com/actions/runner-images/blob/main/images/linux/Ubuntu2004-Readme.md)
+**Image**: [`ubuntu-latest`](https://github.com/actions/runner-images#available-images)
 
 **Uses actions**:
 * [Coursier/Setup Action](https://github.com/coursier/setup-action)
@@ -126,7 +126,7 @@ Scheduled runs still restore and save build caches. The workflow sets `SBT_CACHE
 
 **Path**: [`.github/workflows/dependency-graph.yml`](.github/workflows/dependency-graph.yml)
 
-This workflow submits dependency graphs for sbt builds in the caller repository using Ubuntu 24.04 and Temurin 17 by default. `sbt/setup-sbt@v1` supplies its default runner; each build's `project/build.properties` selects the actual sbt version. It restores the Coursier cache, shares cached files between Central and Google, and applies the same sbt repositories configuration as the command workflow.
+This workflow submits dependency graphs for sbt builds in the caller repository using `ubuntu-latest` and Temurin 17 by default. `sbt/setup-sbt@v1` supplies its default runner; each build's `project/build.properties` selects the actual sbt version. It restores the Coursier cache, shares cached files between Central and Google, and applies the same sbt repositories configuration as the command workflow.
 
 Keep the trigger, `contents: write` permission and concurrency group in the caller. For example, a repository with root and documentation builds can use:
 
@@ -158,7 +158,7 @@ This workflow is used for publishing snapshots artifacts to [Sonatype Snapshots]
 
 **Path**: [`.github/workflows/publish.yml`](.github/workflows/publish.yml)
 
-**Image**: [Ubuntu 20.04](https://github.com/actions/runner-images/blob/main/images/linux/Ubuntu2004-Readme.md)
+**Image**: [`ubuntu-latest`](https://github.com/actions/runner-images#available-images)
 
 **Uses actions**:
 * [Coursier/Setup Action](https://github.com/coursier/setup-action)
@@ -190,7 +190,7 @@ This workflow is used for validate binary compatibility the current version.
 
 **Path**: [`.github/workflows/binary-check.yml`](.github/workflows/binary-check.yml)
 
-**Image**: [Ubuntu 20.04](https://github.com/actions/runner-images/blob/main/images/linux/Ubuntu2004-Readme.md)
+**Image**: [`ubuntu-latest`](https://github.com/actions/runner-images#available-images)
 
 **Uses actions**:
 * [Coursier/Setup Action](https://github.com/coursier/setup-action)
@@ -222,7 +222,7 @@ This workflow is used to validate the checksums of [Gradle Wrapper](https://docs
 
 **Path**: [`.github/workflows/gradle-wrapper-validation.yml`](.github/workflows/gradle-wrapper-validation.yml)
 
-**Image**: [Ubuntu 20.04](https://github.com/actions/runner-images/blob/main/images/linux/Ubuntu2004-Readme.md)
+**Image**: [`ubuntu-latest`](https://github.com/actions/runner-images#available-images)
 
 **Uses actions**:
 * [Gradle/Wrapper Validation Action](https://github.com/gradle/wrapper-validation-action)
@@ -247,7 +247,7 @@ This workflow is used for mark pull request as ready to merge and **should be la
 
 **Path**: [`.github/workflows/rtm.yml`](.github/workflows/rtm.yml)
 
-**Image**: [Ubuntu 20.04](https://github.com/actions/runner-images/blob/main/images/linux/Ubuntu2004-Readme.md)
+**Image**: [`ubuntu-latest`](https://github.com/actions/runner-images#available-images)
 
 
 **No Parameters**
@@ -268,7 +268,7 @@ This workflow is used for generate and optionally publish documentation with [An
 
 **Path**: [`.github/workflows/antora.yml`](.github/workflows/antora.yml)
 
-**Image**: [Ubuntu 20.04](https://github.com/actions/runner-images/blob/main/images/linux/Ubuntu2004-Readme.md)
+**Image**: [`ubuntu-latest`](https://github.com/actions/runner-images#available-images)
 
 **Uses actions**:
 * [Setup Node](https://github.com/actions/setup-node)
