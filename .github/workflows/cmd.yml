@@ -50,6 +50,18 @@ on:
         type: string
         required: false
         default: ""
+      upload-artifact:
+        type: string
+        required: false
+        default: ""
+      download-artifact:
+        type: string
+        required: false
+        default: ""
+      artifact-paths:
+        type: string
+        required: false
+        default: ""
       sbt-cache-namespace:
         type: string
         required: false
@@ -443,6 +455,40 @@ jobs:
         run: |
           jq -n -r '$in | to_entries|map("MATRIX_\(.key|ascii_upcase)=\(.value|tostring)")|.[]' --argjson in '${{ toJSON(matrix) }}' >> $GITHUB_ENV
 
+      # Use the same explicit list for packing and unpacking. Keep the archive outside the checkout.
+      - name: Select build artifact paths
+        if: inputs.upload-artifact != '' || inputs.download-artifact != ''
+        shell: bash
+        env:
+          ARTIFACT_PATHS: ${{ inputs.artifact-paths }}
+        run: |
+          while IFS= read -r path; do
+            [[ -n "$path" ]] || continue
+            if [[ "$path" == /* || "/$path/" == */../* || "/$path/" == */./* ]]; then
+              echo "::error::Use paths relative to the home directory without . or .. components" >&2
+              exit 1
+            fi
+            printf '%s\n' "$path"
+          done <<< "$ARTIFACT_PATHS" > "$RUNNER_TEMP/artifact-paths"
+          if [[ ! -s "$RUNNER_TEMP/artifact-paths" ]]; then
+            echo "::error::Set artifact-paths when uploading or downloading a build artifact"
+            exit 1
+          fi
+
+      - name: Download build outputs
+        if: inputs.download-artifact != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ format(inputs.download-artifact, matrix.java) }}
+          path: ${{ runner.temp }}/download
+
+      - name: Unpack build outputs
+        if: inputs.download-artifact != ''
+        shell: bash
+        run: |
+          tar -xf "$RUNNER_TEMP/download/outputs.tar" -C "$HOME" \
+            --verbatim-files-from -T "$RUNNER_TEMP/artifact-paths"
+
       - name: Run command
         run: ${{ inputs.cmd }}
         env:
@@ -456,3 +502,22 @@ jobs:
           find $HOME/.ivy2/cache                       -name "ivydata-*.properties" -delete || true
           find $HOME/.cache/coursier/v1                -name "ivydata-*.properties" -delete || true
           find $HOME/.sbt                              -name "*.lock"               -delete || true
+
+      - name: Pack build outputs
+        if: inputs.upload-artifact != ''
+        shell: bash
+        run: |
+          tar -cf "$RUNNER_TEMP/outputs.tar" -C "$HOME" \
+            --verbatim-files-from -T "$RUNNER_TEMP/artifact-paths"
+
+      - name: Upload build outputs
+        if: inputs.upload-artifact != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ format(inputs.upload-artifact, matrix.java) }}
+          path: ${{ runner.temp }}/outputs.tar
+          if-no-files-found: error
+          # Keep the outputs for the 30-day rerun window plus one day.
+          retention-days: 31
+          compression-level: 0
+          overwrite: true
