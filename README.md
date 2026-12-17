@@ -120,6 +120,8 @@ Set `sbt-cache-namespace` to a distinct name for each job, such as `unit-tests`,
 
 Snapshots are partitioned by runner OS/architecture, namespace, installed JDK and complete matrix. Keys also include a hash of the sbt build definition and the workflow run ID/attempt, so each successful job saves a fresh snapshot. Restores try the same build definition first, then fall back within the same partition; sbt decides which cached task results can be reused.
 
+With a namespace, the workflow leaves `~/.cache/sbt/rt` out of each snapshot. The sbt runner regenerates `rt.jar` from the installed JDK. After a successful cold build, the workflow records the uncompressed size of `~/.cache/sbt/v2` alongside the cache. If a later restore exceeds twice that size or lacks a valid baseline, the job clears only its local `v2` directory before running sbt. The next successful cold build sets a new baseline. A single upload can exceed the threshold before the next restore resets it.
+
 Scheduled runs still restore and save build caches. The workflow sets `SBT_CACHE_TEST_RESULT=false` for scheduled runs so sbt 2 executes tests again; other events use `true`.
 
 ### Submit dependency graphs

@@ -124,11 +124,39 @@ jobs:
         if: inputs.sbt-cache-namespace != ''
         uses: actions/cache@v6
         with:
-          path: ~/.cache/sbt
+          # Cache top-level entries individually so tar won't include the JDK's generated rt.jar.
+          path: |
+            ~/.cache/sbt/*
+            !~/.cache/sbt/rt
           key: ${{ steps.sbt-cache-key.outputs.build-prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ steps.sbt-cache-key.outputs.build-prefix }}-
             ${{ steps.sbt-cache-key.outputs.prefix }}-
+
+      # sbt keeps old task outputs. Compare each restored store with its own cold build.
+      - name: Check restored sbt build cache size
+        id: sbt-cache-size
+        if: inputs.sbt-cache-namespace != ''
+        shell: bash
+        run: |
+          store="$HOME/.cache/sbt/v2"
+          [[ -d "$store" ]] || exit 0
+          size=$(du -sb "$store" | cut -f1)
+          marker="$HOME/.cache/sbt/playframework-v2-size"
+          baseline=
+          if [[ -f "$marker" && ! -L "$marker" ]]; then
+            baseline=$(head -c 32 "$marker")
+          fi
+          if [[ ! "$baseline" =~ ^[1-9][0-9]{0,14}$ ]]; then
+            echo "Resetting sbt cache ($size bytes, missing or invalid baseline)"
+          elif (( size > 2 * baseline )); then
+            echo "Resetting sbt cache ($size bytes, more than twice $baseline)"
+          else
+            echo "Keeping sbt cache ($size bytes, baseline $baseline)"
+            echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          rm -r -- "$store"
 
       # After setup-sbt and the cache keys: JVMs print JAVA_TOOL_OPTIONS before their `java -version` output.
       - name: Configure sbt repositories
@@ -150,6 +178,20 @@ jobs:
 
       - name: Binary Compatibility
         run: sbt +mimaReportBinaryIssues
+
+      - name: Record sbt build cache size
+        if: inputs.sbt-cache-namespace != ''
+        shell: bash
+        env:
+          BASELINE: ${{ steps.sbt-cache-size.outputs.baseline }}
+        run: |
+          store="$HOME/.cache/sbt/v2"
+          marker="$HOME/.cache/sbt/playframework-v2-size"
+          rm -f -- "$marker"
+          [[ -d "$store" ]] || exit 0
+          size=$(du -sb "$store" | cut -f1)
+          echo "sbt cache after build ($size bytes, baseline ${BASELINE:-$size})"
+          echo "${BASELINE:-$size}" > "$marker"
 
       - name: Cleanup before cache
         shell: bash
