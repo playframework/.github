@@ -10,3 +10,5 @@ updates:
     target-branch: "3.x"
     schedule:
       interval: "weekly"
+    commit-message:
+      prefix: "[3.x] "
