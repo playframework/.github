@@ -59,6 +59,7 @@ jobs:
         id: coursier-cache
         uses: coursier/cache-action@v9
         with:
+          cacheMode: read
           ignoreJob: ${{ inputs.ignore-job-coursier-cache }}
           ignoreMatrix: true
           extraKey: ${{ inputs.extra-coursier-cache-key }}
@@ -119,11 +120,3 @@ jobs:
           # Gradle Plugin Portal API Keys https://docs.gradle.org/current/userguide/publishing_gradle_plugins.html
           GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
           GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
-
-      - name: Cleanup before cache
-        shell: bash
-        run: |
-          find $HOME/Library/Caches/Coursier/v1        -name "ivydata-*.properties" -delete || true
-          find $HOME/.ivy2/cache                       -name "ivydata-*.properties" -delete || true
-          find $HOME/.cache/coursier/v1                -name "ivydata-*.properties" -delete || true
-          find $HOME/.sbt                              -name "*.lock"               -delete || true
