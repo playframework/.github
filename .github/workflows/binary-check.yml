@@ -98,6 +98,8 @@ jobs:
 
       - name: Install sbt
         uses: sbt/setup-sbt@v1
+        with:
+          disk-cache: false
 
       # After setup-sbt, which computes its cache key: JVMs print JAVA_TOOL_OPTIONS before their `java -version` output.
       - name: Configure sbt repositories

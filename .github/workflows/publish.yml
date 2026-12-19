@@ -106,6 +106,8 @@ jobs:
       # No sbt repositories file here: sbt would write the extra resolvers into published POMs.
       - name: Install sbt
         uses: sbt/setup-sbt@v1
+        with:
+          disk-cache: false
 
       - name: Publish artifacts
         run: ${{ inputs.cmd }}

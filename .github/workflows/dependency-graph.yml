@@ -98,6 +98,8 @@ jobs:
 
       - name: Install sbt
         uses: sbt/setup-sbt@v1
+        with:
+          disk-cache: false
 
       # After setup-sbt: JAVA_TOOL_OPTIONS would otherwise affect its JDK detection and cache key.
       - name: Configure sbt repositories
