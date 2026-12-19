@@ -62,6 +62,10 @@ on:
         type: string
         required: false
         default: ""
+      sbt-cache-enabled:
+        type: boolean
+        required: false
+        default: true
       sbt-cache-namespace:
         type: string
         required: false
@@ -218,11 +222,11 @@ jobs:
       - name: Install sbt
         uses: sbt/setup-sbt@v1
         with:
-          disk-cache: ${{ inputs.sbt-cache-namespace == '' }}
+          disk-cache: ${{ inputs.sbt-cache-enabled && inputs.sbt-cache-namespace == '' }}
 
       - name: Prepare sbt build cache key
         id: sbt-cache-key
-        if: inputs.sbt-cache-namespace != ''
+        if: inputs.sbt-cache-enabled && inputs.sbt-cache-namespace != ''
         shell: bash
         env:
           CACHE_NAMESPACE: ${{ inputs.sbt-cache-namespace }}
@@ -236,7 +240,7 @@ jobs:
           echo "build-prefix=$cache_prefix-$BUILD_HASH" >> "$GITHUB_OUTPUT"
 
       - name: sbt build cache
-        if: inputs.sbt-cache-namespace != ''
+        if: inputs.sbt-cache-enabled && inputs.sbt-cache-namespace != ''
         uses: actions/cache@v6
         with:
           # Cache top-level entries individually so tar won't include the JDK's generated rt.jar.
@@ -251,7 +255,7 @@ jobs:
       # sbt keeps old task outputs. Compare each restored store with its own cold build.
       - name: Check restored sbt build cache size
         id: sbt-cache-size
-        if: inputs.sbt-cache-namespace != ''
+        if: inputs.sbt-cache-enabled && inputs.sbt-cache-namespace != ''
         shell: bash
         run: |
           store="$HOME/.cache/sbt/v2"
@@ -523,20 +527,6 @@ jobs:
           CACHE_HIT_COURSIER: ${{ steps.coursier-cache.outputs.cache-hit-coursier }}
           CACHE_HIT_CUSTOM: ${{ steps.custom-cache.outputs.cache-hit }}
 
-      - name: Record sbt build cache size
-        if: inputs.sbt-cache-namespace != ''
-        shell: bash
-        env:
-          BASELINE: ${{ steps.sbt-cache-size.outputs.baseline }}
-        run: |
-          store="$HOME/.cache/sbt/v2"
-          marker="$HOME/.cache/sbt/playframework-v2-size"
-          rm -f -- "$marker"
-          [[ -d "$store" ]] || exit 0
-          size=$(du -sb "$store" | cut -f1)
-          echo "sbt cache after build ($size bytes, baseline ${BASELINE:-$size})"
-          echo "${BASELINE:-$size}" > "$marker"
-
       - name: Cleanup before cache
         shell: bash
         run: |
@@ -563,3 +553,101 @@ jobs:
           retention-days: 31
           compression-level: 0
           overwrite: true
+
+      # Target files can link to these blobs. Trim only after the build and any artifact upload.
+      - name: Trim unreferenced sbt blobs
+        if: inputs.sbt-cache-enabled && inputs.sbt-cache-namespace != ''
+        shell: python
+        run: |
+          import json
+          import re
+          import stat
+          import subprocess
+          from pathlib import Path
+
+          blob = re.compile(r"sha256-[0-9a-f]{64}-([0-9]+)")
+          ref = re.compile(r".+>(sha256-[0-9a-f]{64})/([0-9]+)", re.S)
+
+          def checked(entries):
+              for entry in entries:
+                  if not blob.fullmatch(entry.name) or not stat.S_ISREG(entry.lstat().st_mode):
+                      raise ValueError("unexpected sbt cache entry")
+                  yield entry
+
+          def unique(fields):
+              result = dict(fields)
+              if len(result) != len(fields):
+                  raise ValueError("duplicate key")
+              return result
+
+          def trim(store):
+              ac, cas = store / "ac", store / "cas"
+              for path in (store.parent.parent, store.parent, store, ac, cas):
+                  if not stat.S_ISDIR(path.lstat().st_mode):
+                      raise ValueError("unexpected sbt cache directory")
+
+              live = set()
+              records = 0
+              for entry in checked(ac.iterdir()):
+                  record = json.loads(entry.read_text(encoding="utf-8"), object_pairs_hook=unique)
+                  if set(record) != {"outputFiles", "origin", "exitCode", "contents", "isExecutable"}:
+                      raise ValueError("unexpected sbt record")
+                  outputs = record["outputFiles"]
+                  if not isinstance(outputs, list) or not outputs:
+                      raise ValueError("empty or unknown outputs")
+                  for value in outputs:
+                      m = ref.fullmatch(value)
+                      if not m:
+                          raise ValueError("unknown output reference")
+                      live.add(f"{m[1]}-{m[2]}")
+                  records += 1
+              if not live:
+                  raise ValueError("no action outputs")
+
+              # Check every record and file before deleting anything. Never follow links.
+              files = {}
+              for entry in checked(cas.iterdir()):
+                  size = entry.lstat().st_size
+                  if size != int(blob.fullmatch(entry.name)[1]):
+                      raise ValueError("unexpected blob size")
+                  files[entry.name] = size
+              if not live.issubset(files):
+                  raise ValueError("missing output blob")
+
+              unused = files.keys() - live
+              total = sum(files[name] for name in unused)
+              for name in unused:
+                  (cas / name).unlink()
+              print(f"CAS validated {records} records, retained {len(live)} referenced blobs, removed {len(unused)} unreferenced blobs ({total} bytes)")
+
+          store = Path.home() / ".cache/sbt/v2"
+          if store.exists():
+              try:
+                  def size():
+                      return int(subprocess.check_output(["du", "-sb", "--", store]).split()[0])
+                  before = size()
+                  trim(store)
+                  print(f"CAS bytes before {before} after {size()}")
+              except Exception as e:
+                  print(f"::warning::Stopped sbt cache cleanup. Keeping remaining blobs ({type(e).__name__}).")
+
+      - name: Record sbt build cache size
+        if: inputs.sbt-cache-enabled && inputs.sbt-cache-namespace != ''
+        shell: bash
+        env:
+          BASELINE: ${{ steps.sbt-cache-size.outputs.baseline }}
+        run: |
+          store="$HOME/.cache/sbt/v2"
+          marker="$HOME/.cache/sbt/playframework-v2-size"
+          rm -f -- "$marker"
+          [[ -d "$store" ]] || exit 0
+          size=$(du -sb "$store" | cut -f1)
+          echo "sbt cache after build ($size bytes, baseline ${BASELINE:-$size})"
+          if [[ -n "$BASELINE" ]] && (( size > 2 * BASELINE )); then
+            # Save a small replacement so prefix restores do not pick an older store.
+            echo "Discarding oversized sbt store before upload. The next build will start cold."
+            rm -r -- "$store"
+            echo reset > "$marker"
+          else
+            echo "${BASELINE:-$size}" > "$marker"
+          fi
