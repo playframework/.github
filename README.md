@@ -89,6 +89,7 @@ Every matrix dimension will be access by environment variable like `MATRIX_$(upp
 | upload-artifact              | 4.8.0 | :heavy_minus_sign: | ''      | Artifact name to upload after a successful command. `{0}` expands to the Java version. |
 | download-artifact            | 4.8.0 | :heavy_minus_sign: | ''      | Artifact name to download from this run before the command. `{0}` expands to the Java version. |
 | artifact-paths               | 4.8.0 | :heavy_minus_sign: | ''      | Files or directories relative to `$HOME`, one literal path per line. Required for either artifact input. |
+| sbt-cache-enabled            | 4.8.1 | :heavy_minus_sign: | true | Restore and save the sbt build cache, including the default disk cache managed by `sbt/setup-sbt` |
 | sbt-cache-namespace          | 4.3.0 | :heavy_minus_sign: | '' | Job-specific namespace for sbt 2 cache snapshots; empty uses `sbt/setup-sbt` defaults |
 | sbt-google-mirror            | 4.4.0 | :heavy_minus_sign: | true    | Put Google's Maven Central mirror ahead of Central for sbt; set to `false` when `cmd` publishes to a remote repository |
 | env                          | 2.0.0 | :heavy_minus_sign: | ''      | Custom ENV vars                                 |
@@ -137,9 +138,11 @@ Set `sbt-cache-namespace` to a distinct name for each job, such as `unit-tests`,
 
 Snapshots are partitioned by runner OS/architecture, namespace, installed JDK and complete matrix. Keys also include a hash of the sbt build definition and the workflow run ID/attempt, so each successful job saves a fresh snapshot. Restores try the same build definition first, then fall back within the same partition; sbt decides which cached task results can be reused.
 
-With a namespace, the workflow leaves `~/.cache/sbt/rt` out of each snapshot. The sbt runner regenerates `rt.jar` from the installed JDK. After a successful cold build, the workflow records the uncompressed size of `~/.cache/sbt/v2` alongside the cache. If a later restore exceeds twice that size or lacks a valid baseline, the job clears only its local `v2` directory before running sbt. The next successful cold build sets a new baseline. A single upload can exceed the threshold before the next restore resets it.
+With a namespace, the workflow excludes the JDK's generated `rt.jar`. After the command and any artifact upload, it checks sbt 2's output records and removes unreferenced files from the local content store. This avoids saving both an archive and copies of its unpacked files. If the records or files do not match the expected format, the workflow skips pruning.
 
-Scheduled runs still restore and save build caches. The workflow sets `SBT_CACHE_TEST_RESULT=false` for scheduled runs so sbt 2 executes tests again; other events use `true`.
+The first successful cold build records the uncompressed size of `~/.cache/sbt/v2`. If a later store exceeds twice that size after pruning, the workflow saves a reset marker in place of the store. The next build starts cold and sets a new baseline. A restore also discards any oversized store or one missing a valid baseline.
+
+Set `sbt-cache-enabled: false` to skip both restoring and saving sbt build results, with or without a namespace. This leaves dependency caches, the sbt runner cache and local reuse during the job unchanged. Scheduled builds set `SBT_CACHE_TEST_RESULT=false` so sbt 2 executes tests again. Other events use `true`.
 
 ### Submit dependency graphs
 
@@ -222,6 +225,7 @@ This workflow is used for validate binary compatibility the current version.
 | ref                       | 2.0.0 | :heavy_minus_sign: | ''      | Branch, tag or SHA for checkout          |
 | java                      | 1.0.0 | :heavy_minus_sign: | 17      | _AdoptJDK_ version                       |
 | java-index                | 3.3.1 | :heavy_minus_sign: | ''      | URL to JVM index source file             |
+| sbt-cache-enabled         | 4.8.1 | :heavy_minus_sign: | true | Restore and save the sbt build cache, including the default disk cache managed by `sbt/setup-sbt` |
 | sbt-cache-namespace       | 4.3.0 | :heavy_minus_sign: | '' | Job-specific namespace for sbt 2 cache snapshots; empty uses `sbt/setup-sbt` defaults |
 | run-scheduled-in-forks    | 3.1.1 | :heavy_minus_sign: | false   | Run by schedule in fork                  |
 | ignore-job-coursier-cache | 3.4.0 | :heavy_minus_sign: | true    | `ignoreJob` parameter for Coursier Cache |
@@ -233,7 +237,7 @@ This workflow is used for validate binary compatibility the current version.
 uses: playframework/.github/.github/workflows/binary-check.yml@v3
 ```
 
-The optional `sbt-cache-namespace` input uses the snapshot policy described for the [Universal CMD task](#universal-cmd-task), with the selected Java version as its matrix dimension. Use a distinct namespace such as `binary-check`.
+The optional `sbt-cache-enabled` and `sbt-cache-namespace` inputs use the snapshot policy described for the [Universal CMD task](#universal-cmd-task), with the selected Java version as its matrix dimension. Use a distinct namespace such as `binary-check`.
 
 ### Validate Gradle Wrapper
 
