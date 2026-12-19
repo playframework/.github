@@ -25,6 +25,8 @@ This repository contains a few configurations of GitHub features. For example a 
 * [Mark Pull Request as Ready To Merge](#mark-pull-request-as-ready-to-merge)
 * [Generate documentation with Antora](#generate-documentation-with-antora)
 
+The v3 workflows use sbt 1. They cache the sbt runner and disable the sbt 2 disk cache in `sbt/setup-sbt`.
+
 The command, binary compatibility and dependency graph workflows use these default dependency repositories for Coursier and sbt, in order. The publishing workflow uses them for Coursier only:
 
 1. Local Ivy (`~/.ivy2/local`).
