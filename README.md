@@ -163,7 +163,7 @@ There is one isolated matrix job per directory, and the jobs can run concurrentl
 
 ### Publishing to Sonatype
 
-Snapshot and release jobs restore Coursier and sbt/Ivy caches and download any missing dependencies. They leave cache uploads to the build jobs so that publishing first cannot save an incomplete set of dependencies under the same key.
+Snapshot and release jobs have read-only access to the Coursier and sbt/Ivy caches. They download missing dependencies locally, leaving the build jobs free to save the complete set even when publishing finishes first.
 
 This workflow is used for publishing snapshots artifacts to [Sonatype Snapshots](https://oss.sonatype.org/content/repositories/snapshots/com/typesafe/play/) repository or release artifacts to [Maven Central](https://repo1.maven.org/maven2/com/typesafe/play/).
 
