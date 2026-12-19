@@ -69,6 +69,7 @@ Every matrix dimension will be access by environment variable like `MATRIX_$(upp
 **Uses actions**:
 * [Coursier/Setup Action](https://github.com/coursier/setup-action)
 * [Coursier/Cache Action](https://github.com/coursier/cache-action)
+* [Upload Artifact](https://github.com/actions/upload-artifact) and [Download Artifact](https://github.com/actions/download-artifact) when requested
 
 **Parameters**:
 
@@ -85,6 +86,9 @@ Every matrix dimension will be access by environment variable like `MATRIX_$(upp
 | fail-fast                    | 3.7.0 | :heavy_minus_sign: | true    | Cancel other matrix jobs when one fails         |
 | cache-key                    | 2.0.0 | :heavy_minus_sign: | ''      | Key of custom cache                             |
 | cache-path                   | 2.0.0 | :heavy_minus_sign: | ''      | Path of custom cache                            |
+| upload-artifact              | 3.9.0 | :heavy_minus_sign: | ''      | Artifact name to upload after a successful command. `{0}` expands to the Java version. |
+| download-artifact            | 3.9.0 | :heavy_minus_sign: | ''      | Artifact name to download from this run before the command. `{0}` expands to the Java version. |
+| artifact-paths               | 3.9.0 | :heavy_minus_sign: | ''      | Files or directories relative to `$HOME`, one literal path per line. Required for either artifact input. |
 | sbt-google-mirror            | 3.7.0 | :heavy_minus_sign: | true    | Put Google's Maven Central mirror ahead of Central for sbt; set to `false` when `cmd` publishes to a remote repository |
 | env                          | 2.0.0 | :heavy_minus_sign: | ''      | Custom ENV vars                                 |
 | run-scheduled-in-forks       | 3.1.1 | :heavy_minus_sign: | false   | Run by schedule in fork                         |
@@ -112,6 +116,18 @@ with:
   env: |
     CUSTOM_VAR=value
 ```
+
+Use artifacts for outputs that another job in the same run requires. A job that runs `sbt publishLocal` can share its local Play artifacts by setting the following inputs under `with`.
+
+```yaml
+upload-artifact: play-published-local-jdk{0}
+artifact-paths: |
+  .ivy2/local/org.playframework
+```
+
+In the consuming job, declare `needs` on the producer, use `download-artifact: play-published-local-jdk{0}` and specify the same paths. Each producer must have a unique artifact name in the run. Multiple consumers can download it. The workflow packs the paths with tar, including hidden files and file modes. List only outputs suitable for sharing with anyone who can read the repository.
+
+The workflow requests 31 days of retention, one day beyond the 30-day rerun window, subject to repository limits. Rerunning the producer replaces its artifact. Missing paths, failed uploads and missing downloads fail the job.
 
 For the custom `cache-key`/`cache-path` cache, `cmd` receives `CACHE_HIT_CUSTOM=true` only on an exact key match. Commands can check this value before regenerating restored files; a miss, partial match or skipped cache step must still run the producer.
 
