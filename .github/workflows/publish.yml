@@ -26,15 +26,22 @@ on:
       cmd:
         type: string
         required: false
-        default: "sbt ci-release"
+        default: "sbt --server ci-release"
+      sbt-prefetch:
+        type: boolean
+        required: false
+        default: true
+      sbt-prefetch-args:
+        type: string
+        required: false
+        default: ''
       gradle-build-root:
         type: string
         required: false
         default: ""
 
 env:
-  # Coursier's total wait for a file on HTTP 429 responses. Longer than in the other workflows, as sbt uses Maven
-  # Central only here (see README).
+  # The publishing command uses its normal sbt resolvers. Prefetch has a shorter wait.
   COURSIER_MAX_THROTTLE_WAIT: "10 min"
   COURSIER_REPOSITORIES: ivy2Local|gcs|central
 
@@ -42,6 +49,7 @@ jobs:
   cmd:
     name: JDK ${{ inputs.java }}
     runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.ref_type == 'tag' && 120 || 60 }}
     if: ${{ github.event.repository.fork == false }}
     steps:
       - name: Block deprecated repos in /etc/hosts
@@ -64,27 +72,6 @@ jobs:
           ignoreMatrix: true
           extraKey: ${{ inputs.extra-coursier-cache-key }}
 
-      # Coursier looks for cached files under every repository before downloading from any of them,
-      # so a module cached from one host would keep using it. Both hosts serve identical files, but
-      # Google's mirror can lag behind: link all its files for Maven Central, and for Google only Maven
-      # Central files published over a week ago (Coursier dates cached files with their Last-Modified
-      # header). Coursier's not-found markers (dot files) and version listings differ between hosts.
-      - name: Share cached Maven Central files with Google's mirror
-        shell: bash
-        run: |
-          central="$HOME/.cache/coursier/v1/https/repo1.maven.org/maven2"
-          google="$HOME/.cache/coursier/v1/https/maven-central.storage-download.googleapis.com/maven2"
-          link() {
-            src=$1 dst=$2
-            shift 2
-            [ -d "$src" ] || return 0
-            mkdir -p "$dst"
-            (cd "$src" && find . -type f ! -name '.*' ! -name 'maven-metadata*' "$@" -print0 |
-              xargs -0 -r cp -l --parents --update=none -t "$dst")
-          }
-          link "$google" "$central"
-          link "$central" "$google" -mtime +7
-
       - name: Gradle Cache
         uses: burrunan/gradle-cache-action@v3
         with:
@@ -104,9 +91,84 @@ jobs:
           # No apps: the default, sbtn, looks up sbt's latest version on Maven Central, and builds don't use it.
           apps: ""
 
-      # No sbt repositories file here: sbt would write the extra resolvers into published POMs.
       - name: Install sbt
         uses: sbt/setup-sbt@v1
+
+      # Coursier looks for cached files under every repository before downloading from any of them,
+      # so a module cached from one host would keep using it. Both hosts serve identical files, but
+      # Google's mirror can lag behind: link all its files for Maven Central, and for Google only Maven
+      # Central files published over a week ago (Coursier dates cached files with their Last-Modified
+      # header). Coursier's not-found markers (dot files) and version listings differ between hosts.
+      - name: Prepare sbt dependencies
+        shell: bash
+        env:
+          COURSIER_MAX_THROTTLE_WAIT: "10 s"
+          SBT_PREFETCH: ${{ inputs.sbt-prefetch }}
+          SBT_PREFETCH_ARGS: ${{ inputs.sbt-prefetch-args }}
+        run: |
+          central="$HOME/.cache/coursier/v1/https/repo1.maven.org/maven2"
+          google="$HOME/.cache/coursier/v1/https/maven-central.storage-download.googleapis.com/maven2"
+          prefetch_failed=false
+          shareable_files() {
+            if [[ "$prefetch_failed" == false ]]; then
+              cat
+              return
+            fi
+            # A timeout can leave a complete file before Coursier checks its checksum.
+            # Keep the verified downloads even if another dependency failed.
+            while IFS= read -r -d '' file; do
+              [[ -f "$file.sha1" && ! -L "$file.sha1" ]] || continue
+              # Older checksums may include a filename after the digest.
+              expected=$(<"$file.sha1")
+              expected=${expected%%[[:space:]]*}
+              [[ "$expected" =~ ^[[:xdigit:]]{40}$ ]] || continue
+              actual=$(sha1sum < "$file")
+              if [[ "${actual%% *}" == "${expected,,}" ]]; then
+                printf '%s\0' "$file" "$file.sha1"
+              fi
+            done
+          }
+          link() {
+            src=$1 dst=$2
+            shift 2
+            [ -d "$src" ] || return 0
+            mkdir -p "$dst"
+            (cd "$src" && find . -type f ! -name '.*' ! -name '*.lock' ! -name 'maven-metadata*' "$@" -print0 |
+              shareable_files |
+              xargs -0 -r cp -l --parents --update=none -t "$dst")
+          }
+          link "$central" "$google" -mtime +7
+
+          if [[ "$SBT_PREFETCH" == true && -f project/build.properties ]]; then
+            cat > "$RUNNER_TEMP/sbt-publish-repositories" <<'EOF'
+          [repositories]
+          local
+          google-central: https://maven-central.storage-download.googleapis.com/maven2
+          maven-central: https://repo1.maven.org/maven2/
+          sbt-maven-releases: https://repo.scala-sbt.org/scalasbt/maven-releases/, bootOnly
+          sbt-maven-snapshots: https://repo.scala-sbt.org/scalasbt/maven-snapshots/, bootOnly
+          typesafe-ivy-releases: https://repo.typesafe.com/typesafe/ivy-releases/, [organization]/[module]/[revision]/[type]s/[artifact](-[classifier]).[ext], bootOnly
+          sbt-ivy-snapshots: https://repo.scala-sbt.org/scalasbt/ivy-snapshots/, [organization]/[module]/[revision]/[type]s/[artifact](-[classifier]).[ext], bootOnly
+          EOF
+            # Request available binary bridges. sbt 1 can still need Scala 2.12 bridge sources at compile time.
+            bridge=+scalaCompilerBridgeBinaryJar
+            if grep -Eq '^[[:space:]]*sbt\.version[[:space:]]*=[[:space:]]*2\.' project/build.properties; then
+              bridge=+scalaCompilerBridgeJars
+            fi
+            # A caller can select one Scala version and pass matching JVM properties.
+            read -r -a args <<< "$SBT_PREFETCH_ARGS"
+            if (( ${#args[@]} == 0 )); then
+              args=(+update "$bridge")
+            fi
+            # A separate foreground JVM keeps these resolvers out of the POMs and lets the
+            # publishing process start with its own environment, including credentials.
+            if ! timeout --kill-after=30s 10m sbt --server --batch \
+                -Dsbt.repository.config="$RUNNER_TEMP/sbt-publish-repositories" "${args[@]}"; then
+              prefetch_failed=true
+              echo "::warning::Could not finish sbt prefetch. Continuing with the usual publishing repositories."
+            fi
+          fi
+          link "$google" "$central"
 
       - name: Publish artifacts
         run: ${{ inputs.cmd }}
