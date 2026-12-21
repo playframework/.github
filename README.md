@@ -206,8 +206,8 @@ This workflow is used for publishing snapshots artifacts to [Sonatype Snapshots]
 | java                      | 1.0.0 | :heavy_minus_sign: | 17             | _AdoptJDK_ version                       |
 | java-index                | 3.3.1 | :heavy_minus_sign: | ''             | URL to JVM index source file             |
 | cmd                       | 3.3.0 | :heavy_minus_sign: | `sbt --server ci-release` | Running command                          |
-| sbt-prefetch              | next  | :heavy_minus_sign: | true           | Prefetch sbt dependencies and compiler bridges through Google |
-| sbt-prefetch-args         | next  | :heavy_minus_sign: | ''             | Override the default sbt prefetch arguments |
+| sbt-prefetch              | 4.9.0 | :heavy_minus_sign: | true           | Prefetch sbt dependencies and compiler bridges through Google |
+| sbt-prefetch-args         | 4.9.0 | :heavy_minus_sign: | ''             | Override the default sbt prefetch arguments |
 | gradle-build-root         | 3.3.0 | :heavy_minus_sign: | ''             | Directory for Gradle builds              |
 | ignore-job-coursier-cache | 3.4.0 | :heavy_minus_sign: | true           | `ignoreJob` parameter for Coursier Cache |
 | extra-coursier-cache-key  | 3.4.0 | :heavy_minus_sign: | ''             | `extraKey` parameter for Coursier Cache  |
