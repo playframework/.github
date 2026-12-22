@@ -163,12 +163,15 @@ jobs:
 | Parameter | Since | Required | Default | Description |
 |-----------|-------|----------|---------|-------------|
 | `working-directories` | 4.7.0 | :heavy_minus_sign: | `["."]` | JSON array of build directories, in their existing submission order |
+| `publish-local` | 4.10.0 | :heavy_minus_sign: | `false` | Run `sbt --server --batch +publishLocal` in the repository root before each non-root submission |
 | `modules-ignore` | 4.7.0 | :heavy_minus_sign: | `''` | Space-separated modules to exclude, passed to every submission |
 | `configs-ignore` | 4.7.0 | :heavy_minus_sign: | `''` | Space-separated configurations to exclude, passed to every submission |
 | `java` | 4.7.0 | :heavy_minus_sign: | `17` | Temurin JDK version |
 | `java-index` | 4.7.0 | :heavy_minus_sign: | `''` | Optional Coursier JVM index |
 | `sbt-opts` | 4.7.0 | :heavy_minus_sign: | `''` | Options supplied through `SBT_OPTS` |
 | `sbt-google-mirror` | 4.7.0 | :heavy_minus_sign: | `true` | Configure Google before Central for sbt |
+
+Set `publish-local: true` if a sample needs the library built from the same commit. Each sample job publishes the library for all configured Scala versions on its own runner. This lets the sample resolve the library without waiting for the Publish workflow. The root job skips this step.
 
 There is one isolated matrix job per directory, and the jobs can run concurrently. A failure does not cancel the other directories. Coursier cache restores use the command workflow's default cache keys, with fallback to other build caches; missing dependencies are downloaded normally. A caller that explicitly limits cache access must allow restores. Keep the directory order stable: it determines the correlators that distinguish the submissions and update their existing snapshots.
 
