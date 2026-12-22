@@ -1,7 +1,7 @@
 name-template: 'Version $RESOLVED_VERSION'
 tag-template: '$RESOLVED_VERSION'
 filter-by-commitish: true
-change-template: '- #$NUMBER $TITLE by @$AUTHOR'
+change-template: '- $CHANGE_REFERENCE $CHANGE_TITLE by @$CHANGE_AUTHOR'
 replacers:
   - search: ' by @mergify'
     replace: ''
