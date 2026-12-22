@@ -1,0 +1,296 @@
+# Copyright (C) from 2022 The Play Framework Contributors <https://github.com/playframework>, 2011-2021 Lightbend Inc. <https://www.lightbend.com>
+
+name: Delete Caches
+
+on:
+  workflow_call:
+    inputs:
+      dry-run:
+        description: Show which caches would be deleted without deleting them
+        type: boolean
+        default: true
+
+permissions:
+  actions: write
+  pull-requests: read
+
+jobs:
+  delete-caches:
+    name: Delete unused caches
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch' && !github.event.deleted) ||
+      ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+       github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: delete-caches
+      queue: max
+    steps:
+      # Use only GitHub's API. Never check out PR code.
+      - name: Clean up Actions caches
+        shell: python
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          from collections import defaultdict
+          from datetime import datetime, timedelta, timezone
+          import json
+          import os
+          import re
+          import time
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          api = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}"
+          headers = {"Authorization": "Bearer " + os.environ["GH_TOKEN"]}
+          dry_run = os.environ.get("DRY_RUN") != "false"
+          hour = timedelta(hours=1)
+
+          # Capture the complete restore prefix. Keep namespaces, platforms, JDKs,
+          # job and matrix keys separate. Only drop the changing suffix.
+          digest = r"[0-9a-f]{64}"
+          patterns = [
+              re.compile(rf"((?:ns-{digest}-)?(?:coursier|sbt-ivy2-cache)(?:-[A-Za-z0-9_.+-]+)?)-{digest}"),
+              re.compile(r"((?:Linux|macOS|Windows)-(?:X64|ARM64)-java[0-9][0-9.+_]*"
+                         r"-sbt-diskcache-[0-9]+\.[0-9]+\.[0-9]+)"
+                         rf"-[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}-{digest}"),
+              re.compile(rf"(sbt-build-v1-Linux-X64-[a-z0-9-]+-{digest}-{digest})-{digest}-[0-9]+-[0-9]+"),
+          ]
+
+          def prefix(key):
+              for pattern in patterns:
+                  match = pattern.fullmatch(key)
+                  if match:
+                      return match[1]
+
+          def get(path, **params):
+              url = f"{api}/{path}"
+              if params:
+                  url += "?" + urlencode(params)
+              with urlopen(Request(url, headers=headers), timeout=30) as response:
+                  return json.load(response)
+
+          class IncompleteListing(Exception):
+              """GitHub's count and the returned rows still disagree after retries."""
+
+          def pages(path, field, **params):
+              # A Check can change status while GitHub counts and lists runs.
+              # Start over from page one and never act on an incomplete list.
+              for delay in (0, 3, 10):
+                  if delay:
+                      print(f"Incomplete listing for {path}, retrying in {delay}s")
+                      time.sleep(delay)
+                  items = {}
+                  page = 1
+                  while True:
+                      result = get(path, page=page, per_page=100, **params)
+                      if page == 1:
+                          count = result["total_count"]
+                      elif result["total_count"] != count:
+                          break
+                      before = len(items)
+                      items.update((row["id"], row) for row in result[field])
+                      if len(items) != before + len(result[field]) or len(items) > count:
+                          break
+                      if len(items) == count:
+                          return list(items.values())
+                      if len(result[field]) < 100 or (field == "workflow_runs" and page == 10):
+                          break
+                      page += 1
+              listing = "cache inventory" if field == "actions_caches" else "run listing"
+              raise IncompleteListing(f"incomplete {listing} for {path} after three attempts")
+
+          def inventory(**params):
+              # Restores change last_accessed_at while we paginate. Use creation order.
+              return pages("actions/caches", "actions_caches", sort="created_at", direction="asc", **params)
+
+          def active_runs():
+              workflows = {".github/workflows/" + name + ".yml" for name in
+                           ("build-test", "publish", "dependency-graph")}
+              runs = []
+              for status in ("requested", "waiting", "pending", "queued", "in_progress"):
+                  for run in pages("actions/runs", "workflow_runs", status=status):
+                      if run["path"].split("@")[0] in workflows:
+                          runs.append(run)
+              return runs
+
+          def busy(ref, pr, runs):
+              for run in runs:
+                  pulls = run["pull_requests"]
+                  if pr:
+                      # GitHub sometimes omits the PR list on fork runs.
+                      if run["event"] == "pull_request" and (
+                          any(p["number"] == pr["number"] for p in pulls)
+                          or run["head_sha"] == pr["head"]["sha"]
+                          or run["head_branch"] == pr["head"]["ref"]
+                      ):
+                          return True
+                  elif ref == "refs/heads/" + os.environ["DEFAULT_BRANCH"]:
+                      # All branches can fall back to the default branch.
+                      return True
+                  elif run["event"] == "pull_request":
+                      if not pulls or any(ref == "refs/heads/" + p["base"]["ref"] for p in pulls):
+                          return True
+                  elif not run["head_branch"] or ref == "refs/heads/" + run["head_branch"]:
+                      return True
+              return False
+
+          def timestamp(value):
+              return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+          def superseded(entries, now):
+              decisions = {}
+              groups = defaultdict(list)
+              for c in entries:
+                  family = prefix(c["key"])
+                  if family:
+                      groups[c["version"], family].append(c)
+                  else:
+                      decisions[c["id"]] = ("keep", "unrecognized key")
+
+              for group in groups.values():
+                  replacement = max(group, key=lambda c: timestamp(c["created_at"]))
+                  newest = timestamp(replacement["created_at"])
+                  recent = max(timestamp(c["last_accessed_at"]) for c in group)
+                  for c in group:
+                      created = timestamp(c["created_at"])
+                      accessed = timestamp(c["last_accessed_at"])
+                      # Preserve ties as well as an older entry that is still in use.
+                      reasons = []
+                      if created == newest:
+                          reasons.append("newest")
+                      if accessed == recent:
+                          reasons.append("most recently accessed")
+                      if max(created, accessed) > now - 2 * hour:
+                          reasons.append("less than two hours idle")
+                      if reasons:
+                          decisions[c["id"]] = ("keep", ", ".join(reasons))
+                      else:
+                          reason = f"idle for two hours, replaced by {replacement['id']}"
+                          if c["key"].startswith("sbt-build-v1-"):
+                              same_build = c["key"].rsplit("-", 2)[0] == replacement["key"].rsplit("-", 2)[0]
+                              reason += " (same build hash)" if same_build else " (older build hash)"
+                          decisions[c["id"]] = ("superseded", reason)
+              return decisions
+
+          def select(ref, entries, pr, runs, now):
+              def all_entries(rule, reason):
+                  return {c["id"]: (rule, reason) for c in entries}
+
+              if os.environ["GITHUB_EVENT_NAME"] == "push":
+                  # Only the PR merged by this push. The hourly sweep handles late saves.
+                  if (not pr or pr["state"] != "closed" or not pr["merged_at"]
+                          or pr["base"]["ref"] != os.environ["GITHUB_REF_NAME"]
+                          or pr["merge_commit_sha"] != os.environ["GITHUB_SHA"]):
+                      return all_entries("keep", "outside this merge")
+              if not pr and not ref.startswith("refs/heads/"):
+                  return all_entries("keep", "outside branch and PR scope")
+              if busy(ref, pr, runs):
+                  return all_entries("keep", "active workflow")
+              if pr and pr["state"] == "closed":
+                  if pr["merged_at"]:
+                      return all_entries("merged", "PR merged")
+                  return all_entries("closed", "PR closed without merging")
+              return superseded(entries, now)
+
+          def pull_request(ref):
+              match = re.fullmatch(r"refs/pull/([1-9][0-9]*)/merge", ref)
+              return get(f"pulls/{match[1]}") if match else None
+
+          def delete(cache_id):
+              req = Request(f"{api}/actions/caches/{cache_id}", headers=headers, method="DELETE")
+              try:
+                  with urlopen(req, timeout=30):
+                      pass
+              except HTTPError as error:
+                  if error.code != 404:  # GitHub may have evicted it already.
+                      raise
+                  return False
+              return True
+
+          def apply(ref, planned):
+              ids = list(planned)
+              for i in range(0, len(ids), 30):
+                  # A PR can reopen, a run can start, or GitHub can evict a replacement.
+                  # Recheck each batch. Never add candidates to the original plan.
+                  entries = [c for c in inventory(ref=ref) if c["ref"] == ref]
+                  current = select(ref, entries, pull_request(ref), active_runs(), datetime.now(timezone.utc))
+                  sizes = {c["id"]: c["size_in_bytes"] for c in entries}
+                  for cache_id in ids[i:i + 30]:
+                      if current.get(cache_id) != planned[cache_id]:
+                          print(f"Skipped {cache_id} after rechecking")
+                          continue
+                      time.sleep(1)
+                      if delete(cache_id):
+                          print(f"Deleted {cache_id}")
+                          # Report progress even if a later batch cannot be checked.
+                          yield sizes[cache_id]
+
+          def plan(caches, runs, now):
+              by_ref = defaultdict(list)
+              for cache in caches:
+                  by_ref[cache["ref"]].append(cache)
+
+              plans = defaultdict(dict)
+              open_count = open_size = count = size = 0
+              for ref, entries in by_ref.items():
+                  pr = pull_request(ref)
+                  if pr and pr["state"] == "open":
+                      open_count += len(entries)
+                      open_size += sum(c["size_in_bytes"] for c in entries)
+                  decisions = select(ref, entries, pr, runs, now)
+                  for c in entries:
+                      rule, reason = decisions[c["id"]]
+                      record = {k: c[k] for k in ("id", "ref", "key", "version", "size_in_bytes",
+                                                   "created_at", "last_accessed_at")}
+                      record.update(group=prefix(c["key"]), rule=rule, reason=reason)
+                      # Do not let a cache key or ref issue a runner command.
+                      print(json.dumps(record).replace("#", r"\u0023"))
+                      if rule != "keep":
+                          plans[ref][c["id"]] = (rule, reason)
+                          count += 1
+                          size += c["size_in_bytes"]
+              total = sum(c["size_in_bytes"] for c in caches)
+              summary = [
+                  f"Inventory at {now.isoformat()}: {len(caches)} caches ({total / 2**20:.1f} MiB).",
+                  f"Open PRs: {open_count} caches ({open_size / 2**20:.1f} MiB).",
+                  f"{'Would delete' if dry_run else 'Planned'} {count} caches ({size / 2**20:.1f} MiB).",
+              ]
+              return plans, summary
+
+          def main():
+              summary = []
+              count = size = 0
+              try:
+                  caches = inventory()
+                  now = datetime.now(timezone.utc)
+                  runs = active_runs()
+                  print(f"::group::Cache inventory at {now.isoformat()}")
+                  try:
+                      plans, summary = plan(caches, runs, now)
+                  finally:
+                      print("::endgroup::")
+                  if not dry_run:
+                      for ref, planned in plans.items():
+                          for amount in apply(ref, planned):
+                              count += 1
+                              size += amount
+              except IncompleteListing as error:
+                  # Stop the whole sweep. HTTP errors and other failures still surface.
+                  action = "stopped" if count else "skipped"
+                  message = f"Cleanup {action} ({error})."
+                  print(f"::warning::{message}")
+                  summary.append(message)
+              if not dry_run:
+                  summary.append(f"Deleted {count} caches ({size / 2**20:.1f} MiB).")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+                  for line in summary:
+                      print(line)
+                      print(f"- {line}", file=out)
+
+          if __name__ == "__main__":
+              main()

@@ -18,6 +18,7 @@ This repository contains a few configurations of GitHub features. For example a 
 ## GitHub Actions Reusing Workflows
 
 * [Universal CMD task](#universal-cmd-task)
+* [Clean up Actions caches](#clean-up-actions-caches)
 * [Submit dependency graphs](#submit-dependency-graphs)
 * [Publishing to Sonatype](#publishing-to-sonatype)
 * [Validate Binary Compatibility](#validate-binary-compatibility)
@@ -143,6 +144,52 @@ With a namespace, the workflow excludes the JDK's generated `rt.jar`. After the 
 The first successful cold build records the uncompressed size of `~/.cache/sbt/v2`. If a later store exceeds twice that size after pruning, the workflow saves a reset marker in place of the store. The next build starts cold and sets a new baseline. A restore also discards any oversized store or one missing a valid baseline.
 
 Set `sbt-cache-enabled: false` to skip both restoring and saving sbt build results, with or without a namespace. This leaves dependency caches, the sbt runner cache and local reuse during the job unchanged. Scheduled builds set `SBT_CACHE_TEST_RESULT=false` so sbt 2 executes tests again. Other events use `true`.
+
+### Clean up Actions caches
+
+[`.github/workflows/delete-caches.yml`](.github/workflows/delete-caches.yml) uses the GitHub API to clean up caches in the calling repository. It never checks out code. A scheduled or manual run on the default branch covers all branches and pull requests.
+
+| Parameter | Since | Required | Default | Description |
+|-----------|-------|----------|---------|-------------|
+| `dry-run` | 4.11.0 | No | `true` | List the caches to keep and delete without changing them |
+
+For a first trial, set `dry-run: true` on all events. The job log lists each cache and the reason for the decision. The summary shows the total size, the share held by open PRs and the planned cleanup.
+
+Once you have reviewed the plan, use this example to enable cleanup on pushes and hourly runs. Adjust the branch filter to fit your repository. Add the same file to stable branches to clean up merged PRs there on push. The shared job queues overlapping runs, so leave concurrency settings out of the caller.
+
+```yaml
+name: Delete Caches
+
+on:
+  push:
+    branches: [main, '[0-9]+.x', '[0-9]+.[0-9]+.x']
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Preview the cleanup without deleting caches
+        type: boolean
+        default: true
+
+permissions:
+  actions: write
+  pull-requests: read
+
+jobs:
+  delete-caches:
+    uses: playframework/.github/.github/workflows/delete-caches.yml@v4
+    with:
+      dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
+```
+
+* A branch push can only remove caches of the PR merged into that branch by the pushed commit. Tag pushes and branch deletions are skipped.
+* Scheduled and manual runs also catch late uploads and PRs closed without merging. Closed and merged PRs are eligible as soon as their builds finish, regardless of the result. A rerun may have to download dependencies again.
+* On branches and open PRs, the cleaner groups Coursier, sbt/Ivy, setup-sbt disk and namespaced sbt build caches by ref, cache version and restore prefix. It keeps both the newest entry and the most recently used entry, including ties. Other entries are eligible after two hours without use. A rerun or revert may then need to rebuild or download some files.
+* The cleaner skips affected refs while Check, Publish or Dependency Graph runs are queued or active. It checks again before deleting each batch. It leaves tag caches and unknown key formats on branches and open PRs alone.
+* If GitHub still returns an incomplete cache or workflow run list after three attempts, cleanup stops with a warning. The summary shows how many caches were already deleted. The next sweep checks again.
+
+Run the tests locally with `python3 -m unittest discover -s tests`. They simulate GitHub API responses.
 
 ### Submit dependency graphs
 
